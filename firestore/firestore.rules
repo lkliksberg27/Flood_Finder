@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─── PUBLIC DATA ─────────────────────────────────────────────
+    // Anyone can read public/latest device data (map pins).
+    // No one except Cloud Functions (admin SDK) can write.
+    match /public/latest/devices/{deviceId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // ─── DEVICES ─────────────────────────────────────────────────
+    // Admins can read all device data and update thresholds/config.
+    // Public cannot read device internals (they use public/latest).
+    // Only Cloud Functions service account writes latest readings.
+    match /devices/{deviceId} {
+      allow read: if request.auth != null && request.auth.token.admin == true;
+      allow update: if request.auth != null && request.auth.token.admin == true
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                       .hasOnly(['thresholds', 'name', 'gps', 'isActive']);
+      allow create, delete: if false;
+    }
+
+    // ─── READINGS (time-series) ──────────────────────────────────
+    // Only admins can read. Never writable from client.
+    match /readings/{deviceId}/points/{pointId} {
+      allow read: if request.auth != null && request.auth.token.admin == true;
+      allow write: if false;
+    }
+
+    // ─── ALERTS ──────────────────────────────────────────────────
+    // Only admins can read alert events.
+    match /alerts/{deviceId}/events/{eventId} {
+      allow read: if request.auth != null && request.auth.token.admin == true;
+      allow write: if false;
+    }
+
+    // ─── DENY EVERYTHING ELSE ────────────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
